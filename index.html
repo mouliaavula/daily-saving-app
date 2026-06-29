@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Daily Saver Compounding Calculator</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0f172a; --card:#1e293b; --accent:#22c55e; --accent2:#38bdf8;
+    --text:#e2e8f0; --muted:#94a3b8; --border:#334155;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:'Segoe UI',Arial,sans-serif; background:linear-gradient(160deg,#0f172a,#1e293b);
+    color:var(--text); min-height:100vh; padding:24px 16px;
+  }
+  .wrap{max-width:1000px; margin:0 auto;}
+  h1{font-size:1.6rem; margin-bottom:4px;}
+  .sub{color:var(--muted); margin-bottom:24px;}
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:24px;}
+  @media (max-width:760px){.grid{grid-template-columns:1fr;}}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px;}
+  .card h2{margin-top:0; font-size:1.1rem; color:var(--accent2);}
+  label{display:block; font-size:.85rem; color:var(--muted); margin:14px 0 6px;}
+  input,select{
+    width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--border);
+    background:#0f172a; color:var(--text); font-size:1rem;
+  }
+  input:focus,select:focus{outline:2px solid var(--accent2);}
+  .results{display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:18px;}
+  @media (max-width:600px){.results{grid-template-columns:1fr;}}
+  .stat{background:#0f172a; border:1px solid var(--border); border-radius:10px; padding:14px; text-align:center;}
+  .stat .val{font-size:1.3rem; font-weight:700;}
+  .stat .label{font-size:.78rem; color:var(--muted); margin-top:4px;}
+  .invested .val{color:var(--accent2);}
+  .growth .val{color:var(--accent);}
+  .total .val{color:#facc15;}
+  table{width:100%; border-collapse:collapse; margin-top:16px; font-size:.85rem;}
+  th,td{padding:8px 6px; text-align:right; border-bottom:1px solid var(--border);}
+  th:first-child,td:first-child{text-align:left;}
+  th{color:var(--muted); font-weight:600;}
+  .tablewrap{max-height:320px; overflow-y:auto; margin-top:8px;}
+  canvas{margin-top:10px;}
+  footer{text-align:center; color:var(--muted); font-size:.8rem; margin-top:30px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>💰 Daily Saver Compounding Calculator</h1>
+  <p class="sub">Save a little every day, invest it periodically, and watch it compound over the years.</p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Your Plan</h2>
+
+      <label for="daily">Daily savings amount (₹)</label>
+      <input type="number" id="daily" value="10" min="0" step="0.5">
+
+      <label for="freq">Invest accumulated savings every</label>
+      <select id="freq">
+        <option value="1">1 month</option>
+        <option value="2" selected>2 months</option>
+        <option value="3">3 months</option>
+        <option value="6">6 months</option>
+        <option value="12">12 months</option>
+      </select>
+
+      <label for="rate">Annual interest rate (%)</label>
+      <input type="number" id="rate" value="8" min="0" step="0.1">
+
+      <label for="compound">Compounding frequency</label>
+      <select id="compound">
+        <option value="1">Annually</option>
+        <option value="2">Semi-annually</option>
+        <option value="4">Quarterly</option>
+        <option value="12" selected>Monthly</option>
+        <option value="365">Daily</option>
+      </select>
+
+      <label for="years">Total duration (years)</label>
+      <input type="number" id="years" value="20" min="1" step="1">
+    </div>
+
+    <div class="card">
+      <h2>Result</h2>
+      <div class="results">
+        <div class="stat invested"><div class="val" id="r-invested">₹0</div><div class="label">Total invested</div></div>
+        <div class="stat growth"><div class="val" id="r-growth">₹0</div><div class="label">Interest earned</div></div>
+        <div class="stat total"><div class="val" id="r-total">₹0</div><div class="label">Maturity value</div></div>
+      </div>
+      <canvas id="chart" height="220"></canvas>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:24px;">
+    <h2>Year-by-year breakdown</h2>
+    <div class="tablewrap">
+      <table id="breakdown">
+        <thead><tr><th>Year</th><th>Invested this year</th><th>Cumulative invested</th><th>Value at year end</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer>Each periodic deposit is the sum of daily savings over that period, invested as a lump sum and compounded until the end of the chosen duration.</footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let chart;
+
+function calculate(){
+  const daily = parseFloat($('daily').value) || 0;
+  const freqMonths = parseInt($('freq').value);
+  const rate = (parseFloat($('rate').value) || 0) / 100;
+  const n = parseInt($('compound').value);
+  const years = parseInt($('years').value) || 0;
+
+  const totalMonths = years * 12;
+  const avgDaysPerMonth = 30.4368;
+  const periodDays = freqMonths * avgDaysPerMonth;
+  const depositAmount = daily * periodDays;
+
+  const numPeriods = Math.floor(totalMonths / freqMonths);
+
+  let totalInvested = 0;
+  let totalValue = 0;
+  const yearlyInvested = new Array(years + 1).fill(0);
+  const yearlyValue = new Array(years + 1).fill(0);
+
+  for (let i = 0; i < numPeriods; i++) {
+    const investMonth = i * freqMonths; // months from start when this lump sum is invested
+    const remainingMonths = totalMonths - investMonth;
+    const tYears = remainingMonths / 12;
+    const fv = depositAmount * Math.pow(1 + rate / n, n * tYears);
+
+    totalInvested += depositAmount;
+    totalValue += fv;
+
+    const investYearIndex = Math.floor(investMonth / 12);
+    if (investYearIndex <= years) yearlyInvested[investYearIndex] += depositAmount;
+  }
+
+  // Build year-end cumulative value by re-running FV calc up to each year boundary
+  let cumInvested = 0;
+  for (let y = 1; y <= years; y++) {
+    cumInvested += yearlyInvested[y - 1];
+    let valueAtY = 0;
+    for (let i = 0; i < numPeriods; i++) {
+      const investMonth = i * freqMonths;
+      if (investMonth > y * 12) break;
+      const elapsedMonths = y * 12 - investMonth;
+      if (elapsedMonths < 0) continue;
+      const tYears = elapsedMonths / 12;
+      valueAtY += depositAmount * Math.pow(1 + rate / n, n * tYears);
+    }
+    yearlyValue[y] = valueAtY;
+  }
+
+  const totalGrowth = totalValue - totalInvested;
+
+  $('r-invested').textContent = formatINR(totalInvested);
+  $('r-growth').textContent = formatINR(totalGrowth);
+  $('r-total').textContent = formatINR(totalValue);
+
+  renderTable(years, yearlyInvested, yearlyValue);
+  renderChart(years, yearlyValue, yearlyInvested);
+}
+
+function formatINR(num){
+  return '₹' + num.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+}
+
+function renderTable(years, yearlyInvested, yearlyValue){
+  const tbody = document.querySelector('#breakdown tbody');
+  tbody.innerHTML = '';
+  let cum = 0;
+  for (let y = 1; y <= years; y++) {
+    cum += yearlyInvested[y - 1];
+    const row = document.createElement('tr');
+    row.innerHTML = `<td>${y}</td><td>${formatINR(yearlyInvested[y-1])}</td><td>${formatINR(cum)}</td><td>${formatINR(yearlyValue[y])}</td>`;
+    tbody.appendChild(row);
+  }
+}
+
+function renderChart(years, yearlyValue, yearlyInvested){
+  const labels = [];
+  const cumInvestedArr = [];
+  const valueArr = [];
+  let cum = 0;
+  for (let y = 1; y <= years; y++) {
+    cum += yearlyInvested[y - 1];
+    labels.push('Yr ' + y);
+    cumInvestedArr.push(Math.round(cum));
+    valueArr.push(Math.round(yearlyValue[y]));
+  }
+
+  if (chart) chart.destroy();
+  chart = new Chart($('chart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Invested', data: cumInvestedArr, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.15)', fill: true, tension: 0.25 },
+        { label: 'Value', data: valueArr, borderColor: '#22c55e', backgroundColor: 'rgba(34,197,94,0.15)', fill: true, tension: 0.25 }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: '#e2e8f0' } } },
+      scales: {
+        x: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
+        y: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } }
+      }
+    }
+  });
+}
+
+document.querySelectorAll('input,select').forEach(el => el.addEventListener('input', calculate));
+calculate();
+</script>
+</body>
+</html>
